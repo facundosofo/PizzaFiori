@@ -143,7 +143,8 @@ async def update_sale(
 ):
     result: ServiceResult = await service.update(
         sale_id, 
-        sale_update
+        sale_update,
+        username=admin_user["username"],
     )
 
     if result.error:

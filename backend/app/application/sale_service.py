@@ -1053,10 +1053,19 @@ class SaleService:
                         # Para pizzas mitad-mitad en actualizaciones, preservar el snapshot histórico
                         # sin validar contra los requisitos actuales (como con las ofertas)
                         original_item = existing_items_by_id.get(item.venta_item_id)
-                        item_nombre = f"Pizza Mitad Mitad"  # Nombre genérico para actualizaciones
+                        item_nombre = (
+                            original_item.item_nombre
+                            if original_item and original_item.es_pizza_mitad_mitad
+                            else "Pizza Mitad Mitad"
+                        )
                         item_categoria = (
                             getattr(original_item, "item_categoria", None)
-                            if original_item
+                            if original_item and original_item.es_pizza_mitad_mitad
+                            else None
+                        )
+                        item_descripcion = (
+                            original_item.item_descripcion
+                            if original_item and original_item.es_pizza_mitad_mitad
                             else None
                         )
                         if item.pizza_mitad_mitad:
@@ -1074,7 +1083,6 @@ class SaleService:
                             )
                         elif not item_categoria:
                             item_categoria = "Pizzas"
-                        item_descripcion = None
                     
                     subtotal = Decimal(str(precio_unitario)) * Decimal(str(item.cantidad))
                     total += subtotal

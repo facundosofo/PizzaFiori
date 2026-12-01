@@ -824,9 +824,23 @@ async def test_update_sale_preserves_existing_pizza_mitad_mitad(mock_uow, mock_l
     service = SaleService(uow=mock_uow, logger=mock_logger)
     from app.presentation.schemas.sale_schemas import SaleUpdateRequest
 
+    original_item = build_sale_item_model(
+        id=1,
+        producto_id=None,
+        oferta_id=None,
+        cantidad=1,
+        precio_unitario=12000.0,
+        subtotal=12000.0,
+        item_nombre="Pizza Mitad Muzzarella/Jamon",
+        item_categoria="Pizzas",
+        item_descripcion="Sabores elegidos",
+        es_pizza_mitad_mitad=True,
+    )
+    sample_sale.items = [original_item]
     request = SaleUpdateRequest(
         items=[
             SaleItemRequest(
+                venta_item_id=original_item.id,
                 cantidad=1,
                 precio_unitario=Decimal("12000.00"),
                 es_pizza_mitad_mitad=True,
@@ -836,12 +850,64 @@ async def test_update_sale_preserves_existing_pizza_mitad_mitad(mock_uow, mock_l
     mock_uow.sale_repo.get_by_id.return_value = sample_sale
     mock_uow.sale_repo.refresh = AsyncMock()
 
-    with patch('app.application.utils.audit_helpers.sale_to_snapshot', return_value={"id": 1, "items": []}):
+    with patch(
+        "app.application.utils.audit_helpers.sale_to_snapshot",
+        return_value={"id": 1, "items": []},
+    ):
         result = await service.update(1, request)
 
     assert result.status_code == 200
     assert sample_sale.items[0].es_pizza_mitad_mitad is True
-    assert sample_sale.items[0].item_nombre == "Pizza Mitad Mitad"
+    assert sample_sale.items[0].item_nombre == "Pizza Mitad Muzzarella/Jamon"
+    assert sample_sale.items[0].item_categoria == "Pizzas"
+    assert sample_sale.items[0].item_descripcion == "Sabores elegidos"
+
+
+@pytest.mark.asyncio
+async def test_update_sale_records_audit_with_user(mock_uow, mock_logger, sample_sale):
+    service = SaleService(uow=mock_uow, audit_service=object(), logger=mock_logger)
+    from app.presentation.schemas.sale_schemas import SaleUpdateRequest
+
+    original_item = build_sale_item_model(
+        id=1,
+        producto_id=None,
+        oferta_id=None,
+        cantidad=1,
+        precio_unitario=12000.0,
+        subtotal=12000.0,
+        item_nombre="Pizza Mitad Muzzarella/Jamon",
+        item_categoria="Pizzas",
+        es_pizza_mitad_mitad=True,
+    )
+    sample_sale.items = [original_item]
+    request = SaleUpdateRequest(
+        items=[
+            SaleItemRequest(
+                venta_item_id=original_item.id,
+                cantidad=2,
+                precio_unitario=Decimal("12000.00"),
+                es_pizza_mitad_mitad=True,
+            )
+        ]
+    )
+    mock_uow.sale_repo.get_by_id.return_value = sample_sale
+    mock_uow.sale_repo.refresh = AsyncMock()
+
+    with patch(
+        "app.application.utils.audit_helpers.sale_to_snapshot",
+        side_effect=[
+            {"id": 1, "items": [{"cantidad": 1}]},
+            {"id": 1, "items": [{"cantidad": 2}]},
+        ],
+    ):
+        result = await service.update(1, request, username="admin_test")
+
+    assert result.status_code == 200
+    mock_uow.audit_repo.log_action.assert_awaited_once()
+    audit_call = mock_uow.audit_repo.log_action.await_args.kwargs
+    assert audit_call["username"] == "admin_test"
+    assert audit_call["entity_type"] == "Sale"
+    assert audit_call["action"] == "UPDATE"
 
 
 @pytest.mark.asyncio
