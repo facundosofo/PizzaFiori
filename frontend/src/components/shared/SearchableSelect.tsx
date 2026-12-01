@@ -93,9 +93,13 @@ const SearchableSelect = ({
           placement: shouldOpenUp ? "top" as const : "bottom" as const,
         };
 
-        return Object.keys(nextPosition).every(
-          (key) => current[key as keyof typeof current] === nextPosition[key as keyof typeof nextPosition],
-        ) ? current : nextPosition;
+        return current.top === nextPosition.top &&
+          current.left === nextPosition.left &&
+          current.width === nextPosition.width &&
+          current.maxHeight === nextPosition.maxHeight &&
+          current.placement === nextPosition.placement
+          ? current
+          : nextPosition;
       });
     };
 
@@ -147,7 +151,7 @@ const SearchableSelect = ({
         cancelAnimationFrame(positionFrame);
       }
     };
-  }, [isOpen]);
+  }, [isOpen, searchable]);
 
   const handleSelect = (optionValue: number) => {
     onChange(optionValue);
