@@ -66,39 +66,77 @@ const SearchableSelect = ({
       }
     };
 
-    const updatePosition = () => {
-      if (containerRef.current && isOpen) {
-        const rect = containerRef.current.getBoundingClientRect();
-        const viewportHeight = window.innerHeight;
-        const spaceBelow = viewportHeight - rect.bottom - DROPDOWN_MARGIN;
-        const spaceAbove = rect.top - DROPDOWN_MARGIN;
+    let positionFrame: number | null = null;
 
-        const shouldOpenUp = spaceBelow < DROPDOWN_MIN_HEIGHT && spaceAbove > spaceBelow;
-        const rawMaxHeight = shouldOpenUp ? spaceAbove : spaceBelow;
-        const boundedMaxHeight = Math.max(
-          DROPDOWN_MIN_HEIGHT,
-          Math.min(DROPDOWN_MAX_HEIGHT, rawMaxHeight - DROPDOWN_MARGIN),
-        );
+    const updatePosition = (rect: DOMRect) => {
+      const viewportHeight = window.innerHeight;
+      const spaceBelow = viewportHeight - rect.bottom - DROPDOWN_MARGIN;
+      const spaceAbove = rect.top - DROPDOWN_MARGIN;
 
-        const top = shouldOpenUp
-          ? Math.max(DROPDOWN_MARGIN, rect.top - boundedMaxHeight - DROPDOWN_MARGIN)
-          : rect.bottom + DROPDOWN_MARGIN;
+      const shouldOpenUp = spaceBelow < DROPDOWN_MIN_HEIGHT && spaceAbove > spaceBelow;
+      const rawMaxHeight = shouldOpenUp ? spaceAbove : spaceBelow;
+      const boundedMaxHeight = Math.max(
+        DROPDOWN_MIN_HEIGHT,
+        Math.min(DROPDOWN_MAX_HEIGHT, rawMaxHeight - DROPDOWN_MARGIN),
+      );
 
-        setDropdownPosition({
+      const top = shouldOpenUp
+        ? Math.max(DROPDOWN_MARGIN, rect.top - boundedMaxHeight - DROPDOWN_MARGIN)
+        : rect.bottom + DROPDOWN_MARGIN;
+
+      setDropdownPosition((current) => {
+        const nextPosition = {
           top,
           left: rect.left,
           width: rect.width,
           maxHeight: boundedMaxHeight,
-          placement: shouldOpenUp ? "top" : "bottom",
-        });
+          placement: shouldOpenUp ? "top" as const : "bottom" as const,
+        };
+
+        return current.top === nextPosition.top &&
+          current.left === nextPosition.left &&
+          current.width === nextPosition.width &&
+          current.maxHeight === nextPosition.maxHeight &&
+          current.placement === nextPosition.placement
+          ? current
+          : nextPosition;
+      });
+    };
+
+    const schedulePositionUpdate = () => {
+      if (positionFrame !== null) {
+        cancelAnimationFrame(positionFrame);
       }
+
+      let previousRect: DOMRect | null = null;
+      let stableFrames = 0;
+
+      const trackPosition = () => {
+        const container = containerRef.current;
+        if (!container) return;
+
+        const rect = container.getBoundingClientRect();
+        updatePosition(rect);
+
+        const isStable = previousRect !== null &&
+          Math.abs(rect.left - previousRect.left) < 0.1 &&
+          Math.abs(rect.top - previousRect.top) < 0.1 &&
+          Math.abs(rect.width - previousRect.width) < 0.1 &&
+          Math.abs(rect.height - previousRect.height) < 0.1;
+
+        stableFrames = isStable ? stableFrames + 1 : 0;
+        previousRect = rect;
+        positionFrame = stableFrames < 2 ? requestAnimationFrame(trackPosition) : null;
+      };
+
+      positionFrame = requestAnimationFrame(trackPosition);
     };
 
     if (isOpen) {
       document.addEventListener("mousedown", handleClickOutside);
-      window.addEventListener("scroll", updatePosition, true);
-      window.addEventListener("resize", updatePosition);
-      updatePosition();
+      window.addEventListener("scroll", schedulePositionUpdate, true);
+      window.addEventListener("resize", schedulePositionUpdate);
+      schedulePositionUpdate();
       // Focus en el input cuando se abre
       if (searchable) {
         setTimeout(() => searchInputRef.current?.focus(), 0);
@@ -107,10 +145,13 @@ const SearchableSelect = ({
 
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
-      window.removeEventListener("scroll", updatePosition, true);
-      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", schedulePositionUpdate, true);
+      window.removeEventListener("resize", schedulePositionUpdate);
+      if (positionFrame !== null) {
+        cancelAnimationFrame(positionFrame);
+      }
     };
-  }, [isOpen]);
+  }, [isOpen, searchable]);
 
   const handleSelect = (optionValue: number) => {
     onChange(optionValue);

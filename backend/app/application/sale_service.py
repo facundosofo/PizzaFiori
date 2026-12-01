@@ -1050,16 +1050,14 @@ class SaleService:
                             )
                     
                     elif item.pizza_mitad_mitad or item.es_pizza_mitad_mitad:
-                        # Para pizzas mitad-mitad en actualizaciones, preservar el snapshot histórico
-                        # sin validar contra los requisitos actuales (como con las ofertas)
                         original_item = existing_items_by_id.get(item.venta_item_id)
-                        item_nombre = f"Pizza Mitad Mitad"  # Nombre genérico para actualizaciones
-                        item_categoria = (
-                            getattr(original_item, "item_categoria", None)
-                            if original_item
-                            else None
-                        )
                         if item.pizza_mitad_mitad:
+                            validation_error = await self._validate_pizza_mitad_mitad(
+                                item.pizza_mitad_mitad, uow
+                            )
+                            if validation_error:
+                                return validation_error
+
                             producto_izq = await uow.product_repo.get_by_id(
                                 item.pizza_mitad_mitad.producto_id_izquierda
                             )
@@ -1069,12 +1067,29 @@ class SaleService:
                             producto_categoria = (
                                 producto_izq.categoria if producto_izq else None
                             ) or (producto_der.categoria if producto_der else None)
+                            nombre_izq = self.limpiar_nombre_pizza(producto_izq.nombre)
+                            nombre_der = self.limpiar_nombre_pizza(producto_der.nombre)
+                            item_nombre = f"Pizza Mitad {nombre_izq}/{nombre_der}"
+                            item_descripcion = item_nombre
                             item_categoria = (
                                 producto_categoria.nombre if producto_categoria else "Pizzas"
                             )
-                        elif not item_categoria:
-                            item_categoria = "Pizzas"
-                        item_descripcion = None
+                        else:
+                            item_nombre = (
+                                original_item.item_nombre
+                                if original_item and original_item.es_pizza_mitad_mitad
+                                else "Pizza Mitad Mitad"
+                            )
+                            item_categoria = (
+                                getattr(original_item, "item_categoria", None)
+                                if original_item and original_item.es_pizza_mitad_mitad
+                                else "Pizzas"
+                            )
+                            item_descripcion = (
+                                original_item.item_descripcion
+                                if original_item and original_item.es_pizza_mitad_mitad
+                                else None
+                            )
                     
                     subtotal = Decimal(str(precio_unitario)) * Decimal(str(item.cantidad))
                     total += subtotal

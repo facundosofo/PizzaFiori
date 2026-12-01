@@ -8,6 +8,7 @@ import { getSaleById, updateSale } from "../services/salesService";
 import { getRecargoConfig } from "../services/configService";
 import { formatCurrency, formatDateTimeDisplay } from "../utils/formatters";
 import { OfferConfigModal } from "./OfferConfigModal";
+import { PizzaMitadMitadModal } from "./PizzaMitadMitadModal";
 import RadioGroup, { type RadioOption } from "./shared/RadioGroup";
 import SearchableSelect, { type SelectOption } from "./shared/SearchableSelect";
 import "../styles/shared/quantity-controls.css";
@@ -18,6 +19,14 @@ import * as Icons from './shared/Icons';
 
 type SaleWithDetails = Omit<Sale, 'items'> & {
   items: SaleItemWithDetails[];
+};
+
+type EditableSaleItem = SaleItemWithDetails & {
+  pizza_mitad_mitad?: {
+    producto_id_izquierda: number;
+    producto_id_derecha: number;
+    cantidad: number;
+  };
 };
 
 interface SaleEditModalProps {
@@ -157,7 +166,7 @@ const SaleEditModal = ({
   allOffers,
 }: SaleEditModalProps) => {
   const [sale, setSale] = useState<SaleWithDetails | null>(null);
-  const [editedItems, setEditedItems] = useState<SaleItemWithDetails[]>([]);
+  const [editedItems, setEditedItems] = useState<EditableSaleItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -165,6 +174,7 @@ const SaleEditModal = ({
   const [applyRecargo, setApplyRecargo] = useState(false);
   const [recargoPercent, setRecargoPercent] = useState(10);
   const [recargoAmount, setRecargoAmount] = useState(0);
+  const [isPizzaMitadMitadModalOpen, setIsPizzaMitadMitadModalOpen] = useState(false);
 
   const toNumber = (value: unknown): number => {
     if (typeof value === "number") return Number.isFinite(value) ? value : 0;
@@ -300,7 +310,7 @@ const SaleEditModal = ({
   };
 
   // Add item state
-  const [itemType, setItemType] = useState<"" | "producto" | "oferta">("");
+  const [itemType, setItemType] = useState<"" | "producto" | "oferta" | "pizza_mitad_mitad">("");
   const [selectedProductId, setSelectedProductId] = useState<number>(0);
   const [selectedProductPriceId, setSelectedProductPriceId] = useState<number>(0);
   const [selectedOfferId, setSelectedOfferId] = useState<number>(0);
@@ -309,10 +319,14 @@ const SaleEditModal = ({
   const addItemTypeOptions: RadioOption[] = [
     { value: "producto", label: "Producto" },
     { value: "oferta", label: "Oferta" },
+    { value: "pizza_mitad_mitad", label: "Pizza mitad-mitad" },
   ];
 
   const activeProducts = allProducts.filter((product) => product.activo);
   const activeOffers = allOffers.filter((offer) => offer.activo);
+  const productCategories = activeProducts.flatMap((product) =>
+    product.categoria ? [product.categoria] : []
+  );
   const selectedProduct = activeProducts.find((p) => p.id === selectedProductId);
   const selectedProductPriceOptions = selectedProduct ? buildProductPriceOptions(selectedProduct) : [];
   const selectedProductPriceRow = selectedProduct
@@ -485,6 +499,11 @@ const SaleEditModal = ({
     ));
 
   const handleAddItem = () => {
+    if (itemType === "pizza_mitad_mitad") {
+      setIsPizzaMitadMitadModalOpen(true);
+      return;
+    }
+
     if (!itemType) {
       setError("Selecciona si es producto u oferta");
       return;
@@ -533,7 +552,7 @@ const SaleEditModal = ({
           ? Number((selectedPrecio / selectedCantidad).toFixed(3))
           : selectedPrecio;
       }
-    } else {
+    } else if (itemType === "oferta") {
       const offer = activeOffers.find((o) => o.id === selectedOfferId);
       if (offer) {
         itemName = offer.nombre;
@@ -568,7 +587,7 @@ const SaleEditModal = ({
       }
     }
 
-    const newItem: SaleItemWithDetails = {
+    const newItem: EditableSaleItem = {
       id: Date.now(), // Temporary ID for new items
       producto_id: itemType === "producto" ? selectedProductId : null,
       oferta_id: itemType === "oferta" ? selectedOfferId : null,
@@ -644,6 +663,35 @@ const SaleEditModal = ({
     setConfiguredProducts([]);
   };
 
+  const handleAddPizzaMitadMitad = (pizza: {
+    producto_id_izquierda: number;
+    producto_id_derecha: number;
+    cantidad: number;
+    nombre_completo: string;
+    precio_unitario: number;
+  }) => {
+    const newItem: EditableSaleItem = {
+      id: Date.now(),
+      producto_id: null,
+      oferta_id: null,
+      cantidad: pizza.cantidad,
+      precio_cantidad: null,
+      precio_unitario: pizza.precio_unitario,
+      subtotal: pizza.precio_unitario * pizza.cantidad,
+      item_nombre: pizza.nombre_completo,
+      item_categoria: "Pizzas",
+      item_descripcion: pizza.nombre_completo,
+      pizza_mitad_mitad: {
+        producto_id_izquierda: pizza.producto_id_izquierda,
+        producto_id_derecha: pizza.producto_id_derecha,
+        cantidad: pizza.cantidad,
+      },
+    };
+
+    setError("");
+    setEditedItems((prev) => [...prev, newItem]);
+  };
+
   const calculateTotal = (): number => {
     return editedItems.reduce((sum, item) => sum + toNumber((item as any).subtotal), 0);
   };
@@ -674,6 +722,7 @@ const SaleEditModal = ({
           precio_cantidad: item.precio_cantidad ?? undefined,
           precio_unitario: item.precio_unitario, // Incluir precio_unitario
           es_pizza_mitad_mitad: item.es_pizza_mitad_mitad || undefined,
+          pizza_mitad_mitad: item.pizza_mitad_mitad,
           productos_seleccionados: item.oferta_productos_snapshot?.flatMap((p) =>
             p.producto_id !== null && p.producto_id !== undefined
               ? [{ producto_id: p.producto_id, cantidad: p.cantidad }]
@@ -934,7 +983,7 @@ const SaleEditModal = ({
                             name="sale-add-item-type"
                             options={addItemTypeOptions}
                             value={itemType}
-                            onChange={(value) => setItemType(value as "" | "producto" | "oferta")}
+                            onChange={(value) => setItemType(value as "" | "producto" | "oferta" | "pizza_mitad_mitad")}
                           />
                         </div>
 
@@ -963,24 +1012,38 @@ const SaleEditModal = ({
                                   onIncrement={() => handleNewItemQuantityChange(1)}
                                   onDecrement={() => handleNewItemQuantityChange(-1)}
                                 />
-                              ) : (
+                              ) : itemType === "oferta" ? (
                                 <AddOfferForm
                                   selectedOfferId={selectedOfferId}
                                   onSelectOffer={handleOfferSelect}
                                   offers={activeOffers}
                                 />
+                              ) : (
+                                <div className="form-group">
+                                  <label>Sabores</label>
+                                  <button
+                                    type="button"
+                                    className="btn-add-item"
+                                    onClick={() => setIsPizzaMitadMitadModalOpen(true)}
+                                    disabled={saving || loading}
+                                  >
+                                    Elegir sabores
+                                  </button>
+                                </div>
                               )}
 
-                              <div className="form-group add-item-action-group">
-                                <label className="add-item-action-label">Accion</label>
-                                <button
-                                  className="btn-add-item"
-                                  onClick={handleAddItem}
-                                  disabled={isAddDisabled}
-                                >
-                                  <Icons.PlusIcon size={16} /> Agregar
-                                </button>
-                              </div>
+                              {itemType !== "pizza_mitad_mitad" && (
+                                <div className="form-group add-item-action-group">
+                                  <label className="add-item-action-label">Accion</label>
+                                  <button
+                                    className="btn-add-item"
+                                    onClick={handleAddItem}
+                                    disabled={isAddDisabled}
+                                  >
+                                    <Icons.PlusIcon size={16} /> Agregar
+                                  </button>
+                                </div>
+                              )}
                             </motion.div>
                           )}
                         </AnimatePresence>
@@ -990,6 +1053,13 @@ const SaleEditModal = ({
                 </>
               ) : null}
             </div>
+            <PizzaMitadMitadModal
+              isOpen={isPizzaMitadMitadModalOpen}
+              onClose={() => setIsPizzaMitadMitadModalOpen(false)}
+              products={activeProducts}
+              categories={productCategories}
+              onConfirm={handleAddPizzaMitadMitad}
+            />
 
             <div className="sales-modal-footer">
               <button className="sales-btn-cancel" onClick={onClose} disabled={saving}>

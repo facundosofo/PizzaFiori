@@ -362,6 +362,7 @@ async def test_update_sale_ok_retorna_200(async_client: AsyncClient, mock_sale_s
     assert response.status_code == 200
     data = response.json()
     assert data["id"] == 1
+    assert mock_sale_service.update.await_args.kwargs["username"] == "admin_test"
 
 
 @pytest.mark.asyncio
